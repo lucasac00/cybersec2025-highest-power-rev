@@ -263,7 +263,158 @@ LAB_00010ea8:
 }
 ```
 
-Essa função utiliza a chamada `connect` para inicializar uma conexão a um socket TCP. Os parâmetros da chamada informam o endereço e porta que serão utilizados, e nesse caso, eles vem de outra função `FUN_00010b68`, que utiliza manipulação de memória para extrair os valores da pilha.
+Essa função utiliza a chamada `connect` para inicializar uma conexão a um socket TCP. Os parâmetros da chamada informam o endereço e porta que serão utilizados, e nesse caso, eles vem de outra função `FUN_00010b68`, que utiliza manipulação de memória para extrair os valores da pilha. Essa função é utilizada em múltiplas partes do código.
+
+```C
+void FUN_00010c98(undefined4 param_1)
+
+{
+  uint uVar1;
+  ssize_t sVar2;
+  uint uVar3;
+  int iVar4;
+  byte local_a5;
+  timeval local_a4;
+  fd_set local_9c;
+  int local_1c;
+  
+  local_1c = __stack_chk_guard;
+  uVar1 = FUN_00010b68();
+  iVar4 = 0;
+  do {
+    local_9c.fds_bits[iVar4] = 0;
+    iVar4 = iVar4 + 1;
+  } while (iVar4 != 0x20);
+  iVar4 = __fdelt_chk(uVar1);
+  uVar3 = uVar1 & 0x1f;
+  if ((int)uVar1 < 1) {
+    uVar3 = -(-uVar1 & 0x1f);
+  }
+  local_a4.tv_sec = 1;
+  local_9c.fds_bits[iVar4] = local_9c.fds_bits[iVar4] | 1 << (uVar3 & 0xff);
+  local_a4.tv_usec = 0;
+  iVar4 = select(uVar1 + 1,&local_9c,(fd_set *)0x0,(fd_set *)0x0,&local_a4);
+  if ((iVar4 == 1) && (sVar2 = read(uVar1,&local_a5,1), sVar2 == 1)) {
+    uVar1 = (uint)local_a5;
+  }
+  else {
+    uVar1 = 0xffffffff;
+  }
+  FUN_00010b8c(param_1,uVar1);
+  if (local_1c == __stack_chk_guard) {
+    return;
+  }
+                    /* WARNING: Subroutine does not return */
+  __stack_chk_fail();
+}
+```
+
+Essa função utiliza duas chamadas de sistema relevantes: `select()`, que analisa se um file descriptor está pronto para aceitar alguma operação de I/O, e `read()`, que lê dados que estão no buffer do file descriptor. Iremos renomear essa função para 'fd_read'.
+
+```C
+void FUN_00010bbc(undefined4 param_1)
+
+{
+  uint __fd;
+  uint uVar1;
+  int iVar2;
+  undefined1 local_a5;
+  timeval local_a4;
+  fd_set local_9c;
+  int local_1c;
+  
+  local_1c = __stack_chk_guard;
+  __fd = FUN_00010b68();
+  local_a5 = FUN_00010b68(param_1);
+  iVar2 = 0;
+  do {
+    local_9c.fds_bits[iVar2] = 0;
+    iVar2 = iVar2 + 1;
+  } while (iVar2 != 0x20);
+  iVar2 = __fdelt_chk(__fd);
+  uVar1 = __fd & 0x1f;
+  if ((int)__fd < 1) {
+    uVar1 = -(-__fd & 0x1f);
+  }
+  local_a4.tv_sec = 0;
+  local_9c.fds_bits[iVar2] = local_9c.fds_bits[iVar2] | 1 << (uVar1 & 0xff);
+  local_a4.tv_usec = 20000;
+  iVar2 = select(__fd + 1,(fd_set *)0x0,&local_9c,(fd_set *)0x0,&local_a4);
+  if (iVar2 == 1) {
+    write(__fd,&local_a5,1);
+  }
+  if (local_1c != __stack_chk_guard) {
+                    /* WARNING: Subroutine does not return */
+    __stack_chk_fail();
+  }
+  return;
+}
+```
+
+Mesmo esquema da última função, porém com `write()` em vez de `read()`, para enviar um valor ao buffer do file descriptor. Renomearemos essa função para 'fd_read'.
+
+```C
+void FUN_00010bac(void)
+
+{
+  int __fd;
+  
+  __fd = FUN_00010b68();
+  close(__fd);
+  return;
+}
+
+```
+
+Bem direto ao ponto, essa função fecha o file descriptor. Renomearemos para fd_close.
+Antes de seguir para a última função do struct, vamos voltar para algo que mencionei antes. Todas as funções que fazem operações com file descriptor utilizam `uVar1 = FUN_00010b68();` para puxar o file descriptor da memória.
+
+```C
+undefined4 FUN_00010b68(int param_1)
+
+{
+  undefined4 uVar1;
+  
+  uVar1 = *(undefined4 *)(param_1 + ((*(uint *)(param_1 + 4) >> 2) + 2) * 4);
+  *(uint *)(param_1 + 4) = *(uint *)(param_1 + 4) + 0x3c & 0x3f;
+  return uVar1;
+}
+```
+
+Essa função puxa um valor de uma pilha circular de dados armazenada na memória. Podemos assumir que essa é uma operação de pop na pilha, sendo que a pilha faz parte do struct inicializado na main. Renomearemos essa função para 'pop'.
+
+```C
+void FUN_00010b8c(int param_1,undefined4 param_2)
+
+{
+  uint uVar1;
+  
+  uVar1 = *(int *)(param_1 + 4) + 4U & 0x3f;
+  *(uint *)(param_1 + 4) = uVar1;
+  *(undefined4 *)(param_1 + ((uVar1 >> 2) + 2) * 4) = param_2;
+  return;
+}
+```
+
+Outra função que manipula a pilha, dessa vez inserindo um valor. Renomearemos para 'insert'
+
+A última função é FUN_00011834. A função é bem grande, já que ela representa o compilador JIT da VM e o dispatcher que inicializa a execução do programa compilado. Sua estrutura é bem simples, já que ele simplesmente itera sobre uma lista de opcodes e gera o código assembly ARM equivalente para a execução da instrução. Renomearemos essa função para 'dispatcher'.
+Aqui, chegamos no limite da análise estática. O segundo parâmetro da função que será compilada. Esse índice deve ter um valor entre 0 e 39. Já que a principal função desse programa é um compilador JIT que provavelmente lê um arquivo hospedado no servidor, precisamos executá-lo para descobrir qual é o código gerado. Para isso, podemos utilizar o qemu-arm com o GDB para analisar a execução.
+
+```
+qemu-arm -g 1234 -L /usr/arm-linux-gnueabi/ ./highest-power
+gdb-multiarch ./highest-power
+set sysroot /usr/arm-linux-gnueabi
+target remote localhost:1234
+break *0x408204e8
+```
+
+Após extrair as 40 funções geradas pela compilação, é necessário analisar uma por uma para descobrir seu funcionamento, e o funcionamento do programa em geral. O funcionamento das funções está descrito em https://hackmd.io/@osgWm7MiSOO-Rl_1HF6Ggw/Bk5o9Z4qu
+
+https://paul.bone.id.au/blog/2018/08/07/dissassembling-jit-code-in-gdb/
+
+
+
 
 
 
